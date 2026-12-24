@@ -31,8 +31,13 @@ class AppTest {
 
     @Before
     fun startWithAnEmptyApp() {
+        device.pressHome()
         device.executeShellCommand("pm clear $APP")
         openApp()
+        // Android removes the old task a moment after "pm clear" and can take the app that was just started with it.
+        if (device.wait(Until.hasObject(By.desc("Add expense")), WAIT) != true) openApp()
+        // The first start on a slow emulator takes longer than any later screen.
+        find(By.desc("Add expense"), wait = 45_000)
     }
 
     @After
@@ -131,8 +136,6 @@ class AppTest {
     private fun openApp() {
         val intent = checkNotNull(instrumentation.context.packageManager.getLaunchIntentForPackage(APP))
         instrumentation.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK))
-        // The first start on a slow emulator takes longer than any later screen.
-        find(By.desc("Add expense"), wait = 45_000)
     }
 
     private fun airplaneMode(on: Boolean) {
