@@ -42,3 +42,7 @@ out/
 # Misc
 *.log
 *.hprof
+
+# Local server data
+*.db
+logcat.txt

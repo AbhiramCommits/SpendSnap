@@ -1,5 +1,6 @@
 package com.spendsnap.feature.addexpense
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -123,7 +124,11 @@ fun AddExpenseScreen(
         onCaptureReceipt = {
             val uri = createReceiptUri(context)
             pendingReceiptUri = uri.toString()
-            takePicture.launch(uri)
+            try {
+                takePicture.launch(uri)
+            } catch (_: ActivityNotFoundException) {
+                viewModel.onEvent(AddExpenseEvent.CameraMissing)
+            }
         },
         onImportCsv = {
             openCsv.launch(arrayOf("text/csv", "text/plain", "text/comma-separated-values"))
@@ -344,7 +349,7 @@ fun AddExpenseContent(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                "Receipt image attached",
+                                if (state.isReadingReceipt) "Reading the receipt..." else state.receiptMessage ?: "Receipt attached",
                                 modifier = Modifier.testTag("receipt_attached"),
                                 style = MaterialTheme.typography.bodyMedium,
                             )

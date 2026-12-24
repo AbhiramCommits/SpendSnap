@@ -1,315 +1,115 @@
 # SpendSnap
 
-SpendSnap is an offline-first Android expense and receipt tracker. It captures or
-imports expenses, keeps receipts and monthly category analytics on-device, and
-syncs a durable queue to a stub remote endpoint when connectivity returns. The app
-is built with Jetpack Compose, a unidirectional StateFlow architecture, Room,
-WorkManager, Hilt, Retrofit, and Firebase telemetry hidden behind a testable
-interface.
+SpendSnap is an Android app for tracking expenses and receipts. It works without a connection: everything is saved on the phone first and sent to a small server when the network is back.
+Take a photo of a receipt and the app fills in merchant, date and amount. The photo is read on the phone and never uploaded.
+It is written in Kotlin with Jetpack Compose, Room, WorkManager, Hilt, Retrofit and ML Kit. The server uses Ktor and SQLite.
 
-## Screens and features
+<img src="docs/images/list.png" width="260" alt="Expense list with month total and sync badges"> <img src="docs/images/insights.png" width="260" alt="Monthly insights by category">
 
-| Screen | What it does |
+**Environment:** all device results come from an Android 14 (API 34) emulator on an Apple Silicon Mac. The app has not been run on a real phone yet.
+
+## Results
+
+### Reading receipts
+
+I measured this on 626 scanned Malaysian receipts from the public [SROIE dataset](https://github.com/zzzDavid/ICDAR-2019-SROIE) (ICDAR 2019). I tuned the rules on 197 of them and scored the other 429 afterwards. No shop is in both sets.
+
+| Field | Tuning set (197 receipts, 63 shops) | Test set (429 receipts, 149 shops) |
+|---|---:|---:|
+| Date | 91.4% | **88.8%** |
+| Total | 89.3% | **81.1%** |
+| Merchant | 92.4% | **79.7%** |
+| All three correct | 77.7% | **62.5%** |
+
+- On the test set, the wrong total was filled in for 57 receipts and no total was found for 24. This is why the app asks the user to check the values and never overwrites something already typed.
+- Recognising the text took 58 ms per receipt (median) and 158 ms (95th percentile) on the emulator.
+
+Numbers: [`results/receipts.json`](results/receipts.json). Script: [`scripts/receipt_accuracy.py`](scripts/receipt_accuracy.py).
+
+### Sync
+
+The end-to-end test drives the installed app against the real server. It adds an expense, turns on airplane mode, edits that expense, adds one, adds and deletes another, and turns the network back on. The server ends up with exactly the two expected expenses and the new amount.
+
+Building this test uncovered four bugs in the old sync, all fixed:
+
+| Bug | Fix |
 |---|---|
-| **Expenses** (`feature/expenses`) | Month picker, month total, day-grouped expense rows, category color, per-row sync badge, pending-sync count, add FAB, empty/loading/error states. |
-| **Add / edit expense** (`feature/addexpense`) | Merchant and amount validation, integer-cent parsing, category chips, Material 3 date picker, optional note, camera receipt capture through a FileProvider URI, and CSV bulk import with per-row errors. |
-| **Expense detail** (`feature/detail`) | Receipt thumbnail, amount/category/date/note, sync state, edit, and delete with confirmation. |
-| **Insights** (`feature/insights`) | Selected-month total, month-over-month delta, Compose-drawn category bars, top three merchants, and pending-sync count. |
-| **Background sync** (`sync`) | Unique one-shot sync after a write, 6-hour periodic sync constrained to a connected network, exponential retry, and idempotent uploads keyed on the client UUID. |
-| **Telemetry** (`telemetry`) | Crashlytics non-fatals, Analytics events (`expense_created`, `receipt_captured`, `csv_imported`, `sync_completed`, `insights_viewed`), and a logcat fallback when Firebase is not configured. |
+| An expense edited after its first sync was never updated on the server | Uploads are `PUT /expenses/{id}`, and the newest change wins |
+| An edit made during an upload was marked as synced and lost | A row is only marked as synced if it hasn't changed since it was sent |
+| A change made while a sync was running didn't start another sync | New work is queued behind the running sync |
+| Deleted expenses stayed on the server | Deletions are kept as a marker until the server has confirmed them |
 
-The default category set is Meals, Travel, Software, Office, Marketing, Hardware,
-Fees, and Other. Unknown CSV categories fall back to Other.
+## Tested and not tested
 
-## Architecture
+| Tested | How |
+|---|---|
+| Amounts, CSV import, receipt rules, sync logic, screen state | 56 JVM tests |
+| Server: login, newest change wins, deletions | 4 tests over HTTP |
+| Screens, database, update from database version 1 to 2, text recognition | 7 emulator tests |
+| Offline changes, photo with the camera app, CSV through the file picker | 3 end-to-end tests on the emulator |
 
-```mermaid
-flowchart TD
-    UI["Compose UI<br/>screens render immutable state"] --> VM["ViewModel<br/>StateFlow + onEvent(UDF)"]
-    VM --> Repo["ExpenseRepository<br/>interface"]
-    Repo --> Local["Room<br/>expenses, categories, sync queue"]
-    Repo --> Remote["Retrofit SpendSnapApi<br/>FakeSpendSnapApi when unset"]
-    Repo --> Scheduler["SyncScheduler"]
-    Scheduler --> WM["WorkManager<br/>ExpenseSyncWorker"]
-    WM --> Repo
-    Workers["HiltWorkerFactory"] --> WM
-    VM --> Telemetry["Telemetry interface"]
-    Telemetry --> Firebase["Crashlytics + Analytics"]
-    Telemetry -. no google-services.json .-> Logging["LoggingTelemetry"]
-```
+Not tested:
 
-- **`ui/`** owns the theme, navigation graph, and the four destination routes.
-  The bottom bar only appears on the two top-level destinations.
-- **`feature/*`** owns one screen, one immutable UI-state data class, and one
-  `@HiltViewModel`. Composables read state and forward events; parsing, filtering,
-  grouping, and sync decisions live below them.
-- **`core/`** contains reusable `MoneyText`, `SyncBadge`, `EmptyState`,
-  `ErrorBanner`, and `LoadingState` composables, plus pure `AmountParser` and
-  `CsvExpenseImporter` classes.
-- **`data/local`** contains Room entities, DAOs, converters, the version-1
-  database, and the idempotent category seeder. Reads are `Flow` queries; writes
-  mark rows `PENDING`.
-- **`data/remote`** is a Retrofit interface with kotlinx.serialization DTOs. When
-  `BuildConfig.API_BASE_URL` is blank, Hilt supplies `FakeSpendSnapApi`, which
-  echoes a remote id, simulates latency/failure, and is idempotent by client UUID.
-- **`data/repository`** reads only from Room and writes locally first. It exposes
-  monthly breakdown queries and `syncPending()`.
-- **`sync/`** owns the WorkManager scheduler and worker. Backoff is exponential;
-  unique work uses `ExistingWorkPolicy.KEEP`.
-- **`di/`** keeps Hilt boundaries at the application singleton scope: database,
-  network, repository, scheduler, telemetry, and worker factory. This lets tests
-  replace Room, the API, and the scheduler without touching ViewModels.
-- **`telemetry/`** is an interface with a guarded Firebase implementation and a
-  no-op/logcat fallback. Tests use `FakeTelemetry`.
+- A real phone, and receipts photographed by hand. The test receipts are flat scans, so expect lower accuracy on crumpled or dark photos.
+- Receipts from other countries. Date order follows the phone's language settings.
+- Firebase. The code for Crashlytics and Analytics is there, but it has never been connected to a project. Without `google-services.json` the app writes to the log instead.
+- A signed release and Google Play.
 
 ## How to run
 
-### Prerequisites
-
-- JDK 17 or newer (this build was executed with OpenJDK 21.0.9; CI uses JDK 17).
-- Android SDK Platform 34 and Build Tools 34.0.0.
-- An emulator or device for `connectedDebugAndroidTest`.
-
-Create `local.properties` if Android Studio has not already done so:
-
-```properties
-sdk.dir=/path/to/Android/sdk
-```
-
-### Build and install
+You need JDK 17 or newer, Android SDK 34 and an emulator or phone.
 
 ```bash
-./gradlew :app:assembleDebug
 ./gradlew :app:installDebug
 ```
 
-The wrapper is committed and uses Gradle 8.7. No global Gradle installation is
-required.
-
-### Tests
+Without a server address the app uses a built-in fake one. To sync with the real server on your computer:
 
 ```bash
-# JVM tests (Room/WorkManager tests run under Robolectric, no emulator needed)
-./gradlew :app:testDebugUnitTest
-
-# Instrumented tests (starts the app on a connected emulator/device)
-./gradlew :app:connectedDebugAndroidTest
-
-# Formatting, static analysis, Android lint
-./gradlew :app:ktlintCheck :app:detekt :app:lintDebug
-
-# Everything a PR must pass locally
-scripts/verify.sh
+export SPENDSNAP_TOKEN=$(openssl rand -hex 16)
+SPENDSNAP_DB=expenses.db PORT=8090 ./gradlew :server:run &
+./gradlew :app:installDebug -Pspendsnap.apiUrl=http://10.0.2.2:8090 -Pspendsnap.apiToken=$SPENDSNAP_TOKEN
 ```
 
-Unit test results are written to
-`app/build/reports/tests/testDebugUnitTest/index.html`. Instrumented results are
-written to `app/build/reports/androidTests/connected/debug/index.html`.
-
-### Firebase (optional)
-
-`app/google-services.json` is gitignored. Without it the app still builds and
-telemetry silently degrades to logcat. To enable Firebase, download a real
-`google-services.json` for `com.spendsnap` (and `com.spendsnap.debug` for debug
-builds) and place it at `app/google-services.json`. See
-[`docs/FIREBASE.md`](docs/FIREBASE.md) and the placeholder shape in
-`app/google-services.json.example`. Never commit the real file.
-
-### Signed bundle
-
-Set the four signing values as environment variables or in root
-`keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`):
+`10.0.2.2` is the computer as seen from the emulator. Only debug builds may use it without HTTPS.
 
 ```bash
-export SPENDSNAP_KEYSTORE_FILE=/secure/spendsnap-release.jks
-export SPENDSNAP_KEYSTORE_PASSWORD=...
-export SPENDSNAP_KEY_ALIAS=spendsnap
-export SPENDSNAP_KEY_PASSWORD=...
-./gradlew :app:bundleRelease
+scripts/verify.sh              # format, static analysis, unit tests
+./gradlew :server:test
+scripts/ci_device_tests.sh     # emulator tests with a real server
 ```
 
-Output: `app/build/outputs/bundle/release/app-release.aab`. With no signing
-material, Gradle still builds, but the bundle is unsigned, as noted below.
+Firebase setup is in [`docs/FIREBASE.md`](docs/FIREBASE.md) and the release steps are in [`docs/RELEASE.md`](docs/RELEASE.md).
 
-## Measured results
+## How it works
 
-Every number below comes from commands run in this repository on October 19,
-2026. The Android SDK was present at
-`/opt/homebrew/share/android-commandlinetools`; an API 34 emulator was booted
-locally for the instrumented run.
-
-### JVM unit tests
-
-Command:
-
-```bash
-/usr/bin/time -p ./gradlew :app:testDebugUnitTest --rerun-tasks --no-daemon
+```mermaid
+flowchart LR
+    UI["Compose screens"] --> VM["ViewModels"]
+    VM --> Reader["ReceiptReader (ML Kit)<br/>ReceiptParser (rules)"]
+    VM --> Repo["ExpenseRepository"]
+    Repo --> Room["Room database"]
+    Repo --> Work["WorkManager sync"]
+    Work --> API["Ktor server + SQLite"]
 ```
 
-- Result: **BUILD SUCCESSFUL**
-- Wall clock: **42.38 s** (`real 42.38`; Gradle reported `BUILD SUCCESSFUL in 41s`)
-- Test count: **41**
-- Pass rate: **41/41 = 100%**, 0 failures, 0 skipped
-- JUnit-reported test execution time: **3.737 s**
+- Screens only read from the local database, so they look the same online and offline.
+- `ReceiptParser` is plain Kotlin without Android code. It takes the recognised lines and their positions, repairs letters that look like digits, and picks the fields by rules.
+- `:e2e` is a separate module that uses the app from the outside, like a user would.
 
-| Test class | Tests |
-|---|---:|
-| `AmountParserTest` | 13 |
-| `CsvExpenseImporterTest` | 6 |
-| `CsvImportThroughputTest` | 1 |
-| `OfflineFirstExpenseRepositoryTest` | 6 |
-| `AddExpenseViewModelTest` | 3 |
-| `ExpenseListViewModelTest` | 2 |
-| `InsightsCalculatorTest` | 3 |
-| `ExpenseSyncWorkerTest` | 4 |
-| `WorkManagerSyncSchedulerTest` | 2 |
-| `CrashlyticsTelemetryTest` | 1 |
-| **Total** | **41** |
+## Limitations
 
-### Instrumented tests
+- The server is for one person: one token, no accounts. Changes only go from the phone to the server, so a second phone would not receive them.
+- Whoever has the app file can read the token in it. A public release needs real sign-in.
+- "Newest change wins" uses the phone's clock.
+- Receipt photos stay on the phone and are lost with it.
+- Expenses have a currency field, but amounts in different currencies are added up without conversion.
+- The text recogniser makes the release bundle bigger: 25.5 MB, up from 6.7 MB. The bundle has files for four processor types, and a phone downloads one of them.
 
-Command:
+## What I learned
 
-```bash
-./gradlew :app:connectedDebugAndroidTest
-```
-
-- Result: **BUILD SUCCESSFUL**
-- Environment: local `SpendSnapApi34` AVD, API 34, `google_apis`, arm64-v8a
-- Tests: **5 passed, 0 failed, 0 skipped**
-- JUnit-reported execution time: **7.623 s**
-- Gradle task wall clock: **32 s**
-
-| Class | Tests | Coverage |
-|---|---:|---|
-| `SpendSnapDatabaseTest` | 2 | In-memory Room CRUD, monthly query, synced state, seed categories |
-| `ExpenseListScreenTest` | 1 | First-launch empty state |
-| `AddExpenseScreenTest` | 2 | Add expense appears with PENDING badge; invalid amount shows validation |
-
-These were actually executed here, not just written. The GitHub Actions
-`instrumented-test` job is defined and uses the same API 34 command, but it has
-not been executed by GitHub from this local environment.
-
-### Release bundle
-
-Command:
-
-```bash
-./gradlew :app:bundleRelease
-```
-
-- Result: **BUILD SUCCESSFUL**
-- Artifact: `app/build/outputs/bundle/release/app-release.aab`
-- Size: **6,665,298 bytes = 6.36 MiB (about 6.4 MB)**
-- Signature: **unsigned locally** because no keystore was configured. CI signs the
-  same artifact when the keystore secrets are present.
-- R8 mapping: `app/build/outputs/mapping/release/mapping.txt`
-
-Static analysis also passed:
-
-```bash
-./gradlew :app:ktlintCheck :app:detekt :app:lintDebug
-```
-
-- `ktlintCheck`: passed
-- `detekt` (`config/detekt/detekt.yml`, `maxIssues: 0`): passed
-- `lintDebug`: **BUILD SUCCESSFUL**
-- `scripts/verify.sh` (format check + detekt + unit tests + `assembleDebug`):
-  **BUILD SUCCESSFUL** in 28.27 s
-
-### Source size
-
-Measured with `find` / `wc -l`:
-
-```bash
-find app/src -name '*.kt' | wc -l
-# 67
-find app/src -name '*.kt' -print0 | xargs -0 wc -l | tail -1
-# 5654 total
-```
-
-Breakdown: 50 Kotlin files in `app/src/main`, 17 Kotlin test files across
-`src/test` and `src/androidTest`; 5,654 Kotlin lines total. This count excludes
-Gradle Kotlin DSL scripts and generated code.
-
-### CSV import throughput
-
-`CsvImportThroughputTest` generates a 1,000-data-row CSV in a JVM test, calls
-`CsvExpenseImporter.parse`, and records the measured result:
-
-```text
-CSV_THROUGHPUT rows=1000 valid=995 invalid=5 elapsed_ms=39.023667
-```
-
-So: **39.02 ms** to parse 1,000 rows, **995 valid** and **5 invalid** (the invalid
-rows deliberately contain `not-an-amount`). The test asserts those exact counts.
-
-### Sync behavior
-
-From `ExpenseSyncWorkerTest` (success, retry, partial failure, transport failure):
-
-| Scenario | Synced | Failed | Remaining | Worker outcome |
-|---|---:|---:|---:|---|
-| All records accepted | 3 | 0 | 0 | success, no retry |
-| All records failed | 0 | 2 | 2 | retry |
-| Partial failure | 2 | 1 | 1 | retry with successful rows retained |
-| Transport exception | 0 | 1 | -1 (unknown) | retry + non-fatal recorded |
-
-`WorkManagerSyncSchedulerTest` also verifies that two immediate sync requests keep
-the same unique work id, and that the periodic job is unique.
-
-### Feedback-driven fixes
-
-From [`docs/FEEDBACK_LOG.md`](docs/FEEDBACK_LOG.md):
-
-1. **Locale-specific decimal separators** (Crashlytics non-fatal): the parser now
-   normalizes locale digits and separators. Regression tests
-   `AmountParserTest.localeSpecificDecimalSeparator_isSupported` and
-   `AmountParserTest.arabicIndicDigits_areSupported` were red before the fix and
-   green after it.
-2. **Duplicate sync uploads** (tester feedback): unique `KEEP` work plus
-   idempotent upload keyed on the client UUID, with idempotent Room `@Upsert`.
-   Covered by
-   `WorkManagerSyncSchedulerTest.repeatedImmediateSync_keepsOneUniqueWorkRequest`,
-   `OfflineFirstExpenseRepositoryTest.concurrentSync_uploadsExactlyOnce_andLeavesOneKeyedRow`,
-   and
-   `OfflineFirstExpenseRepositoryTest.repeatedUpsertForKeyedUuid_updatesInsteadOfDuplicating`.
-
-## Release engineering
-
-- Runbook: [`docs/RELEASE.md`](docs/RELEASE.md)
-- Current release identity: **versionCode 1**, **versionName 1.0.0**
-  (`app/build.gradle.kts`)
-- Min/target/compile SDK: **26 / 34 / 34**
-- CI gates: `.github/workflows/ci.yml`
-  - `lint`: ktlint, detekt, `:app:lintDebug`
-  - `unit-test`: `:app:testDebugUnitTest` plus HTML report artifact
-  - `instrumented-test`: API 34 emulator with `:app:connectedDebugAndroidTest`
-  - `bundle`: signed `:app:bundleRelease` when keystore secrets exist, with AAB artifact
-- Tagged releases: `.github/workflows/release.yml` on `v*` builds and uploads the
-  signed AAB.
-
-## Limitations and next steps
-
-- The remote endpoint is a fake/stub. There is no authentication, real backend,
-  conflict resolution, or server-side delete; deleting an expense only removes the
-  local row.
-- Receipt capture compiles and is wired to `ActivityResultContracts.TakePicture`,
-  but the camera path was not exercised by the emulator tests. OCR and receipt
-  parsing are not implemented.
-- Multi-currency storage exists (`currency` on each expense), but there is no FX
-  conversion; analytics sum nominal cents.
-- Room is at schema version 1. The schema is exported and committed, but there is
-  no second version or migration test yet.
-- Instrumented coverage is deliberately narrow: list empty state, add flow,
-  validation, and database behavior. Detail and Insights are covered by pure
-  calculator tests and previews, not by Compose instrumented tests.
-- WorkManager uniqueness and worker outcomes are tested under Robolectric; real
-  periodic execution and battery behavior were not soak-tested.
-- The local bundle is unsigned. A Play-ready signed bundle requires the keystore
-  secrets documented in `docs/RELEASE.md`.
-- Firebase events require a real `google-services.json`; without it the fallback
-  writes to logcat.
-- Next steps: implement a real sync contract with tombstones for deletion, add
-  schema v2 + migration tests, add screenshot tests for all screens, and add
-  receipt OCR with user confirmation.
+- **A sync that works once can still lose data.** New expenses always arrived. Edits and deletions didn't, and no test had looked.
+- **A fake server hides sync bugs.** Mine accepted everything, so the tests passed. A real one showed what was missing.
+- **Test receipts need shops the rules have never seen.** Merchant accuracy fell from 92% to 80% on new shops.
+- **The biggest number isn't the total.** Receipts also print the cash paid, the change and a tax table with its own "total".
+- **An empty field is better than a wrong amount.** If the change can't be read, the app leaves the total empty.

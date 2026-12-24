@@ -1,0 +1,54 @@
+{
+  "tuning": {
+    "receipts": 197,
+    "shops": 63,
+    "fields": {
+      "merchant": {
+        "right": 182,
+        "wrong": 15
+      },
+      "date": {
+        "right": 180,
+        "empty": 12,
+        "wrong": 5
+      },
+      "total": {
+        "right": 176,
+        "empty": 12,
+        "wrong": 9
+      },
+      "all three": {
+        "right": 153,
+        "wrong": 44
+      }
+    }
+  },
+  "test": {
+    "receipts": 429,
+    "shops": 149,
+    "fields": {
+      "merchant": {
+        "right": 342,
+        "wrong": 87
+      },
+      "date": {
+        "right": 381,
+        "wrong": 17,
+        "empty": 31
+      },
+      "total": {
+        "right": 348,
+        "wrong": 57,
+        "empty": 24
+      },
+      "all three": {
+        "right": 268,
+        "wrong": 161
+      }
+    }
+  },
+  "recognitionMillis": {
+    "p50": 58,
+    "p95": 158
+  }
+}

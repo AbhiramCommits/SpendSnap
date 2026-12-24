@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import com.spendsnap.core.csv.CsvExpenseImporter
+import com.spendsnap.core.receipt.ReceiptReader
+import com.spendsnap.core.receipt.TextLine
 import com.spendsnap.data.local.SyncState
 import com.spendsnap.feature.expenses.awaitMatching
 import com.spendsnap.testutil.FakeExpenseRepository
@@ -25,6 +27,11 @@ class AddExpenseViewModelTest {
     private lateinit var repository: FakeExpenseRepository
     private lateinit var viewModel: AddExpenseViewModel
     private lateinit var originalLocale: Locale
+    private var receiptText: () -> List<TextLine> = { emptyList() }
+    private val receiptReader =
+        object : ReceiptReader {
+            override suspend fun read(uri: String) = receiptText()
+        }
 
     @Before
     fun setUp() {
@@ -38,6 +45,7 @@ class AddExpenseViewModelTest {
                 savedStateHandle = SavedStateHandle(),
                 csvImporter = CsvExpenseImporter(),
                 telemetry = FakeTelemetry(),
+                receiptReader = receiptReader,
             )
     }
 
@@ -85,6 +93,38 @@ class AddExpenseViewModelTest {
                 assertThat(entity.receiptUri).isEqualTo("file:///receipt.jpg")
                 assertThat(entity.syncState).isEqualTo(SyncState.PENDING)
                 assertThat(entity.categoryId).isEqualTo("category-meals")
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun receipt_fillsOnlyWhatIsStillEmpty() =
+        runTest(dispatcher) {
+            receiptText = { listOf(TextLine("Harbor Coffee LLC", 0, 0, 9, 9), TextLine("Total 8.30", 0, 20, 9, 29)) }
+            viewModel.uiState.test {
+                awaitMatching { !it.isLoading }
+                viewModel.onEvent(AddExpenseEvent.MerchantChanged("My own name"))
+                viewModel.onEvent(AddExpenseEvent.ReceiptCaptured("file:///receipt.jpg"))
+
+                val filled = awaitMatching { it.receiptMessage != null }
+                assertThat(filled.merchant).isEqualTo("My own name")
+                assertThat(filled.amount).isEqualTo("8.30")
+                assertThat(filled.receiptMessage).isEqualTo("Read from the receipt: amount. Please check.")
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun unreadableReceipt_isStillAttached() =
+        runTest(dispatcher) {
+            receiptText = { error("no model") }
+            viewModel.uiState.test {
+                awaitMatching { !it.isLoading }
+                viewModel.onEvent(AddExpenseEvent.ReceiptCaptured("file:///receipt.jpg"))
+
+                val done = awaitMatching { it.receiptMessage != null }
+                assertThat(done.receiptUri).isEqualTo("file:///receipt.jpg")
+                assertThat(done.amount).isEmpty()
                 cancelAndIgnoreRemainingEvents()
             }
         }
