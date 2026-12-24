@@ -35,9 +35,8 @@ class AppTest {
         device.executeShellCommand("pm clear $APP")
         openApp()
         // Android removes the old task a moment after "pm clear" and can take the app that was just started with it.
-        if (device.wait(Until.hasObject(By.desc("Add expense")), WAIT) != true) openApp()
-        // The first start on a slow emulator takes longer than any later screen.
-        find(By.desc("Add expense"), wait = 45_000)
+        if (device.wait(Until.hasObject(By.desc("Add expense")), 10_000) != true) openApp()
+        find(By.desc("Add expense"))
     }
 
     @After
@@ -114,11 +113,8 @@ class AppTest {
 
     private fun save() = scrollTo(By.text("Save expense")).click()
 
-    private fun find(
-        selector: BySelector,
-        wait: Long = WAIT,
-    ): UiObject2 =
-        checkNotNull(device.wait(Until.findObject(selector), wait)) {
+    private fun find(selector: BySelector): UiObject2 =
+        checkNotNull(device.wait(Until.findObject(selector), WAIT)) {
             "Not on the screen: $selector. ${device.currentPackageName} shows: ${visibleTexts()}"
         }
 
@@ -173,7 +169,9 @@ class AppTest {
 
     private companion object {
         const val APP = "com.spendsnap.debug"
-        const val WAIT = 10_000L
+
+        /** GitHub's emulator needs up to 20 seconds for a step that takes one second on a phone. */
+        const val WAIT = 45_000L
         val INPUT: BySelector = By.clazz("android.widget.EditText")
     }
 }
