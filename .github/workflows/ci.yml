@@ -25,7 +25,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v3
       - name: ktlint + detekt + Android lint
-        run: ./gradlew :app:ktlintCheck :app:detekt :app:lintDebug --stacktrace
+        run: ./gradlew ktlintCheck :app:detekt :app:lintDebug --stacktrace
       - name: Upload lint reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -47,7 +47,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v3
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :server:test --stacktrace
       - name: Upload unit test HTML report
         if: always()
         uses: actions/upload-artifact@v4
@@ -86,13 +86,15 @@ jobs:
             -gpu swiftshader_indirect
             -no-audio
             -no-boot-anim
-          script: ./gradlew :app:connectedDebugAndroidTest --stacktrace
+          script: bash scripts/ci_device_tests.sh
       - name: Upload instrumented test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: instrumented-test-report
-          path: app/build/reports/androidTests/connected/**
+          path: |
+            app/build/reports/androidTests/connected/**
+            e2e/build/reports/androidTests/connected/**
           if-no-files-found: ignore
 
   bundle:

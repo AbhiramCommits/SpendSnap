@@ -34,7 +34,7 @@ class ReceiptTextDump {
         File(folder, "receipt-text.jsonl").bufferedWriter().use { out ->
             photos.forEach { photo ->
                 val started = SystemClock.elapsedRealtime()
-                val lines = runBlocking { reader.read(Uri.fromFile(photo)) }
+                val lines = runBlocking { reader.read(Uri.fromFile(photo).toString()) }
                 out.appendLine(Json.encodeToString(ReceiptText(photo.nameWithoutExtension, SystemClock.elapsedRealtime() - started, lines)))
             }
         }

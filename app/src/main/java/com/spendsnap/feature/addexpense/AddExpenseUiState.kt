@@ -14,6 +14,10 @@ data class AddExpenseUiState(
     val occurredAt: Long = System.currentTimeMillis(),
     val note: String = "",
     val receiptUri: String? = null,
+    val isReadingReceipt: Boolean = false,
+    /** What the photo gave, for example "Read from the receipt: merchant, date. Please check." */
+    val receiptMessage: String? = null,
+    val isDateChosen: Boolean = false,
     val merchantError: String? = null,
     val amountError: String? = null,
     val formError: String? = null,
@@ -35,6 +39,8 @@ sealed interface AddExpenseEvent {
     data class NoteChanged(val value: String) : AddExpenseEvent
 
     data class ReceiptCaptured(val uri: String) : AddExpenseEvent
+
+    data object CameraMissing : AddExpenseEvent
 
     data class ImportCsv(val content: String) : AddExpenseEvent
 

@@ -16,7 +16,7 @@ import kotlin.coroutines.resumeWithException
 
 /** Reads the text on a receipt photo. */
 interface ReceiptReader {
-    suspend fun read(uri: Uri): List<TextLine>
+    suspend fun read(uri: String): List<TextLine>
 }
 
 /** Runs on the phone. The photo is not sent anywhere. */
@@ -28,8 +28,8 @@ class MlKitReceiptReader
     ) : ReceiptReader {
         private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
-        override suspend fun read(uri: Uri): List<TextLine> {
-            val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, uri) }
+        override suspend fun read(uri: String): List<TextLine> {
+            val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, Uri.parse(uri)) }
             val text =
                 suspendCancellableCoroutine { continuation ->
                     recognizer.process(image)

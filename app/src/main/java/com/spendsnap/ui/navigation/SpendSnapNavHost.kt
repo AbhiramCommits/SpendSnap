@@ -1,5 +1,6 @@
 package com.spendsnap.ui.navigation
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -87,7 +88,7 @@ fun SpendSnapNavHost() {
         NavHost(
             navController = navController,
             startDestination = Route.Expenses.route,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
         ) {
             composable(Route.Expenses.route) {
                 ExpenseListScreen(

@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.spendsnap.core.amount.AmountParser
 import com.spendsnap.core.csv.CsvExpenseImporter
+import com.spendsnap.core.receipt.ReceiptFields
+import com.spendsnap.core.receipt.ReceiptParser
+import com.spendsnap.core.receipt.ReceiptReader
 import com.spendsnap.data.local.entity.ExpenseEntity
 import com.spendsnap.data.repository.ExpenseRepository
 import com.spendsnap.telemetry.Telemetry
@@ -16,6 +19,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CancellationException
@@ -29,6 +35,7 @@ class AddExpenseViewModel
         savedStateHandle: SavedStateHandle,
         private val csvImporter: CsvExpenseImporter,
         private val telemetry: Telemetry,
+        private val receiptReader: ReceiptReader,
     ) : ViewModel() {
         private val initialExpenseId: String? = savedStateHandle["expenseId"]
         private val _uiState =
@@ -60,7 +67,7 @@ class AddExpenseViewModel
 
                 is AddExpenseEvent.DateSelected ->
                     _uiState.update {
-                        it.copy(occurredAt = event.occurredAt)
+                        it.copy(occurredAt = event.occurredAt, isDateChosen = true)
                     }
 
                 is AddExpenseEvent.NoteChanged ->
@@ -68,11 +75,9 @@ class AddExpenseViewModel
                         it.copy(note = event.value)
                     }
 
-                is AddExpenseEvent.ReceiptCaptured ->
-                    _uiState.update {
-                        it.copy(receiptUri = event.uri)
-                    }
+                is AddExpenseEvent.ReceiptCaptured -> readReceipt(event.uri)
 
+                AddExpenseEvent.CameraMissing -> _uiState.update { it.copy(formError = "No camera app found") }
                 is AddExpenseEvent.ImportCsv -> importCsv(event.content)
                 AddExpenseEvent.Save -> save()
                 AddExpenseEvent.DismissError -> _uiState.update { it.copy(formError = null) }
@@ -108,6 +113,49 @@ class AddExpenseViewModel
                     )
                 }
             }
+        }
+
+        /** Fills in only what the user has left empty. A photo that cannot be read is still attached. */
+        private fun readReceipt(uri: String) {
+            _uiState.update { it.copy(receiptUri = uri, isReadingReceipt = true, receiptMessage = null) }
+            viewModelScope.launch {
+                val fields =
+                    try {
+                        ReceiptParser(usesDayFirst(Locale.getDefault())).parse(receiptReader.read(uri))
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: Exception) {
+                        telemetry.recordNonFatal(error)
+                        ReceiptFields()
+                    }
+                _uiState.update { it.withReceipt(fields) }
+            }
+        }
+
+        private fun AddExpenseUiState.withReceipt(fields: ReceiptFields): AddExpenseUiState {
+            val merchantRead = fields.merchant?.takeIf { merchant.isBlank() }
+            val totalRead = fields.totalCents?.takeIf { amount.isBlank() }
+            val dateRead = fields.date?.takeIf { !isDateChosen && expenseId == null }
+            val read = listOfNotNull(merchantRead?.let { "merchant" }, totalRead?.let { "amount" }, dateRead?.let { "date" })
+            return copy(
+                isReadingReceipt = false,
+                merchant = merchantRead ?: merchant,
+                amount = totalRead?.let(::formatCentsForEditing) ?: amount,
+                occurredAt = dateRead?.atStartOfDay(ZoneId.systemDefault())?.toInstant()?.toEpochMilli() ?: occurredAt,
+                merchantError = if (merchantRead != null) null else merchantError,
+                amountError = if (totalRead != null) null else amountError,
+                receiptMessage =
+                    if (read.isEmpty()) {
+                        "Nothing was filled in from the photo."
+                    } else {
+                        "Read from the receipt: ${read.joinToString()}. Please check."
+                    },
+            )
+        }
+
+        private fun usesDayFirst(locale: Locale): Boolean {
+            val pattern = (DateFormat.getDateInstance(DateFormat.SHORT, locale) as? SimpleDateFormat)?.toPattern().orEmpty()
+            return pattern.indexOf('d') < pattern.indexOf('M')
         }
 
         private fun save() {
@@ -217,5 +265,5 @@ class AddExpenseViewModel
             }
         }
 
-        private fun formatCentsForEditing(cents: Long): String = BigDecimal.valueOf(cents, 2).stripTrailingZeros().toPlainString()
+        private fun formatCentsForEditing(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString()
     }

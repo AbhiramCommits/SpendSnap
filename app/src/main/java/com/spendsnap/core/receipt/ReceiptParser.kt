@@ -106,7 +106,7 @@ class ReceiptParser(
             valid(year, month.toInt(), day)?.let { return it }
         }
         NUMBER_DATE.findAll(text).forEach { match ->
-            val (first, _, second, year) = match.destructured
+            val (first, second, year) = listOf(1, 3, 4).map { match.groupValues[it] }
             val usual = if (dayFirst) valid(year, second.toInt(), first) else valid(year, first.toInt(), second)
             val swapped = if (dayFirst) valid(year, first.toInt(), second) else valid(year, second.toInt(), first)
             (usual ?: swapped)?.let { return it }
@@ -169,7 +169,8 @@ class ReceiptParser(
             )
         val NOT_A_TOTAL =
             Regex(
-                """sub|accepted|qty|quantity|item|saving|disc|change|round\w* ad|adj|total (gst|tax|sst|vat)|tax total|(gst|tax) (amount|summary)|point|includ\w* in|includes .*%""",
+                """sub|accepted|qty|quantity|item|saving|disc|change|round\w* ad|adj|total (gst|tax|sst|vat)|""" +
+                    """tax total|(gst|tax) (amount|summary)|point|includ\w* in|includes .*%""",
             )
         val BEFORE_TAX = Regex("""\bex|before|without""")
         val PAID = Regex("""\b(cash\b|visa|master|paid|tender)""", RegexOption.IGNORE_CASE)
@@ -193,7 +194,8 @@ class ReceiptParser(
             )
         val NOT_A_NAME =
             Regex(
-                """invoice|receipt|\btel\b|\bfax\b|phone|gst|\breg\b|\bno[.:]|www|@|jalan|\bjln\b|street|\broad\b|avenue|welcome|date|cashier|\bbill\b""",
+                """invoice|receipt|\btel\b|\bfax\b|phone|gst|\breg\b|\bno[.:]|www|@|""" +
+                    """jalan|\bjln\b|street|\broad\b|avenue|welcome|date|cashier|\bbill\b""",
                 RegexOption.IGNORE_CASE,
             )
         val REGISTRATION = Regex("""\(?\b(co\.? ?)?(no\.?|reg\.?)?[ :]*\d{4,}[\w ]*-? ?\w?\)?\s*$""", RegexOption.IGNORE_CASE)
