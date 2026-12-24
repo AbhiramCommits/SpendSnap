@@ -135,6 +135,9 @@ class AppTest {
     /** Merchant and cents of this run's expenses. */
     private fun server(run: String): Map<String, Long> {
         val connection = URL("$apiUrl/expenses").openConnection() as HttpURLConnection
+        // Switching airplane mode can cut a connection without either side noticing.
+        connection.connectTimeout = 5_000
+        connection.readTimeout = 5_000
         connection.setRequestProperty("Authorization", "Bearer ${arguments.getString("apiToken")}")
         val rows = JSONObject(connection.inputStream.bufferedReader().readText()).getJSONArray("expenses")
         val mine = (0 until rows.length()).map(rows::getJSONObject).filter { it.getString("merchant").startsWith(run) }

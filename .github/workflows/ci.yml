@@ -59,7 +59,7 @@ jobs:
   instrumented-test:
     name: Instrumented tests (API 34)
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
