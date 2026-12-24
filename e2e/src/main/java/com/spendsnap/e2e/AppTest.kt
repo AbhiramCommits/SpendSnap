@@ -109,10 +109,16 @@ class AppTest {
 
     private fun save() = scrollTo(By.text("Save expense")).click()
 
-    private fun find(selector: BySelector): UiObject2 =
-        checkNotNull(device.wait(Until.findObject(selector), WAIT)) {
-            "Not on the screen: $selector"
+    private fun find(
+        selector: BySelector,
+        wait: Long = WAIT,
+    ): UiObject2 =
+        checkNotNull(device.wait(Until.findObject(selector), wait)) {
+            "Not on the screen: $selector. ${device.currentPackageName} shows: ${visibleTexts()}"
         }
+
+    private fun visibleTexts(): List<String> =
+        device.findObjects(By.text(Pattern.compile(".+"))).mapNotNull { runCatching { it.text }.getOrNull() }
 
     private fun scrollTo(selector: BySelector): UiObject2 {
         repeat(5) {
@@ -125,7 +131,8 @@ class AppTest {
     private fun openApp() {
         val intent = checkNotNull(instrumentation.context.packageManager.getLaunchIntentForPackage(APP))
         instrumentation.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK))
-        find(By.desc("Add expense"))
+        // The first start on a slow emulator takes longer than any later screen.
+        find(By.desc("Add expense"), wait = 45_000)
     }
 
     private fun airplaneMode(on: Boolean) {

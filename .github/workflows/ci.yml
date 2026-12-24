@@ -95,6 +95,7 @@ jobs:
           path: |
             app/build/reports/androidTests/connected/**
             e2e/build/reports/androidTests/connected/**
+            logcat.txt
           if-no-files-found: ignore
 
   bundle:

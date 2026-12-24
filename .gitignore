@@ -45,3 +45,4 @@ out/
 
 # Local server data
 *.db
+logcat.txt
