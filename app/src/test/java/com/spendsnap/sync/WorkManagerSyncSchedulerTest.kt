@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -34,23 +35,17 @@ class WorkManagerSyncSchedulerTest {
     }
 
     @Test
-    fun repeatedImmediateSync_keepsOneUniqueWorkRequest() {
+    fun aRequestDuringASync_waitsForIt_andThenRuns() {
         scheduler.requestImmediateSync()
-        val firstId =
+        scheduler.requestImmediateSync()
+
+        val states =
             WorkManager.getInstance(context)
                 .getWorkInfosForUniqueWork(SyncWorkNames.ONE_SHOT)
                 .get()
-                .single()
-                .id
+                .map { it.state }
 
-        scheduler.requestImmediateSync()
-        val work =
-            WorkManager.getInstance(context)
-                .getWorkInfosForUniqueWork(SyncWorkNames.ONE_SHOT)
-                .get()
-
-        assertThat(work).hasSize(1)
-        assertThat(work.single().id).isEqualTo(firstId)
+        assertThat(states).containsExactly(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED)
     }
 
     @Test

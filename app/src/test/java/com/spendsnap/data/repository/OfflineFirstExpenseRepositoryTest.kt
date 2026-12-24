@@ -13,6 +13,7 @@ import com.spendsnap.sync.SyncScheduler
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -174,6 +175,64 @@ class OfflineFirstExpenseRepositoryTest {
             val stored = database.expenseDao().getById(expense.id)
             assertThat(stored?.merchant).isEqualTo("Final Name")
             assertThat(stored?.amountCents).isEqualTo(2_000)
+        }
+
+    @Test
+    fun editAfterSync_reachesTheServer() =
+        runBlocking {
+            val expense = expense(merchant = "Draft Name", amountCents = 1_000)
+            repository.upsert(expense)
+            repository.syncPending()
+
+            repository.upsert(expense.copy(merchant = "Final Name", amountCents = 2_000))
+            repository.syncPending()
+
+            val remote = api.allExpenses().single()
+            assertThat(remote.merchant).isEqualTo("Final Name")
+            assertThat(remote.amountCents).isEqualTo(2_000)
+        }
+
+    @Test
+    fun editDuringUpload_isNotMarkedSynced() =
+        runBlocking {
+            val expense = expense(merchant = "Draft Name", amountCents = 1_000)
+            repository.upsert(expense)
+            api.delayMillis = 200
+            val upload = async { repository.syncPending() }
+            delay(100)
+            repository.upsert(expense.copy(merchant = "Final Name"))
+            upload.await()
+
+            assertThat(database.expenseDao().countUnsynced()).isEqualTo(1)
+        }
+
+    @Test
+    fun lostResponse_isRetriedWithoutADuplicate() =
+        runBlocking {
+            repository.upsert(expense(merchant = "Corner Cafe", amountCents = 1_000))
+            api.loseNextResponses(1)
+
+            assertThat(repository.syncPending().failedCount).isEqualTo(1)
+            assertThat(api.allExpenses()).hasSize(1)
+            assertThat(repository.syncPending().remainingCount).isEqualTo(0)
+            assertThat(api.allExpenses()).hasSize(1)
+        }
+
+    @Test
+    fun deletion_isHiddenAtOnce_andReachesTheServer() =
+        runBlocking {
+            val expense = expense(merchant = "Corner Cafe", amountCents = 1_000)
+            repository.upsert(expense)
+            repository.syncPending()
+
+            repository.delete(expense.id)
+            assertThat(repository.observeExpenses().first()).isEmpty()
+            assertThat(repository.observeMonthlyTotal(YearMonth.now()).first()).isEqualTo(0)
+            assertThat(repository.observeUnsyncedCount().first()).isEqualTo(1)
+
+            repository.syncPending()
+            assertThat(api.allExpenses()).isEmpty()
+            assertThat(database.expenseDao().count()).isEqualTo(0)
         }
 
     private fun expense(

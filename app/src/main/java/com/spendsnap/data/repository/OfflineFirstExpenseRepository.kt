@@ -42,76 +42,59 @@ class OfflineFirstExpenseRepository
             return expenseDao.observeMonthlyTotal(start, end)
         }
 
-        override suspend fun upsert(expense: ExpenseEntity) {
-            val now = System.currentTimeMillis()
-            expenseDao.upsert(
-                expense.copy(
-                    syncState = SyncState.PENDING,
-                    remoteId = null,
-                    updatedAt = now,
-                ),
-            )
-            syncScheduler.requestImmediateSync()
-        }
+        override suspend fun upsert(expense: ExpenseEntity) = upsertAll(listOf(expense))
 
         override suspend fun upsertAll(expenses: List<ExpenseEntity>) {
             if (expenses.isEmpty()) return
-            val now = System.currentTimeMillis()
             expenseDao.upsertAll(
                 expenses.map {
-                    it.copy(
-                        syncState = SyncState.PENDING,
-                        remoteId = null,
-                        updatedAt = now,
-                    )
+                    it.copy(syncState = SyncState.PENDING, updatedAt = nextVersion(it.id))
                 },
             )
             syncScheduler.requestImmediateSync()
         }
 
         override suspend fun delete(id: String) {
-            expenseDao.deleteById(id)
+            expenseDao.markDeleted(id, nextVersion(id))
+            syncScheduler.requestImmediateSync()
         }
 
         override suspend fun syncPending(): SyncResult {
-            val queue = expenseDao.getSyncable()
             var synced = 0
             var failed = 0
-
-            queue.forEach { expense ->
+            expenseDao.getSyncable().forEach { expense ->
                 try {
-                    val remote =
-                        api.createExpense(
-                            clientUuid = expense.id,
-                            expense = expense.toDto(),
-                        )
-                    val remoteId =
-                        requireNotNull(remote.remoteId) {
-                            "Remote accepted expense without an id"
-                        }
-                    expenseDao.markSynced(
-                        id = expense.id,
-                        remoteId = remoteId,
-                        updatedAt = System.currentTimeMillis(),
-                    )
+                    upload(expense)
                     synced += 1
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Exception) {
-                    expenseDao.markSyncState(
-                        id = expense.id,
-                        state = SyncState.FAILED,
-                        updatedAt = System.currentTimeMillis(),
-                    )
+                    expenseDao.markFailed(expense.id, expense.updatedAt)
                     failed += 1
                 }
             }
-
             return SyncResult(
                 syncedCount = synced,
                 failedCount = failed,
                 remainingCount = expenseDao.countUnsynced(),
             )
+        }
+
+        private suspend fun upload(expense: ExpenseEntity) {
+            if (expense.isDeleted) {
+                api.deleteExpense(expense.id, expense.updatedAt)
+                expenseDao.removeDeleted(expense.id, expense.updatedAt)
+                return
+            }
+            val remote = api.putExpense(expense.id, expense.toDto())
+            val remoteId = requireNotNull(remote.remoteId) { "The server accepted an expense without an id" }
+            expenseDao.markSynced(expense.id, remoteId, expense.updatedAt)
+        }
+
+        /** A later write always gets a higher version, also when the clock was set back. */
+        private suspend fun nextVersion(id: String): Long {
+            val current = expenseDao.getById(id)?.updatedAt ?: 0
+            return maxOf(System.currentTimeMillis(), current + 1)
         }
 
         private fun ExpenseEntity.toDto() =
@@ -123,9 +106,7 @@ class OfflineFirstExpenseRepository
                 categoryId = categoryId,
                 occurredAt = occurredAt,
                 note = note,
-                receiptUri = receiptUri,
                 updatedAt = updatedAt,
-                remoteId = remoteId,
             )
 
         private fun monthBounds(yearMonth: YearMonth): Pair<Long, Long> {

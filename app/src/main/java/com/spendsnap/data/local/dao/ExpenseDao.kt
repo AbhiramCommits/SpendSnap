@@ -1,23 +1,18 @@
 package com.spendsnap.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Query
 import androidx.room.Upsert
-import com.spendsnap.data.local.SyncState
 import com.spendsnap.data.local.entity.ExpenseEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ExpenseDao {
-    @Query("SELECT * FROM expenses ORDER BY occurredAt DESC, updatedAt DESC")
+    @Query("SELECT * FROM expenses WHERE isDeleted = 0 ORDER BY occurredAt DESC, updatedAt DESC")
     fun observeAll(): Flow<List<ExpenseEntity>>
 
-    @Query("SELECT * FROM expenses WHERE id = :id")
+    @Query("SELECT * FROM expenses WHERE id = :id AND isDeleted = 0")
     fun observeById(id: String): Flow<ExpenseEntity?>
-
-    @Query("SELECT * FROM expenses WHERE syncState = 'PENDING' ORDER BY updatedAt ASC")
-    fun observePending(): Flow<List<ExpenseEntity>>
 
     @Query("SELECT COUNT(*) FROM expenses WHERE syncState != 'SYNCED'")
     fun observeUnsyncedCount(): Flow<Int>
@@ -28,7 +23,7 @@ interface ExpenseDao {
                SUM(amountCents) AS totalCents,
                COUNT(*) AS expenseCount
         FROM expenses
-        WHERE occurredAt >= :startInclusive AND occurredAt < :endExclusive
+        WHERE occurredAt >= :startInclusive AND occurredAt < :endExclusive AND isDeleted = 0
         GROUP BY categoryId
         ORDER BY totalCents DESC
         """,
@@ -42,7 +37,7 @@ interface ExpenseDao {
         """
         SELECT COALESCE(SUM(amountCents), 0)
         FROM expenses
-        WHERE occurredAt >= :startInclusive AND occurredAt < :endExclusive
+        WHERE occurredAt >= :startInclusive AND occurredAt < :endExclusive AND isDeleted = 0
         """,
     )
     fun observeMonthlyTotal(
@@ -74,35 +69,39 @@ interface ExpenseDao {
     @Upsert
     suspend fun upsertAll(expenses: List<ExpenseEntity>)
 
-    @Delete
-    suspend fun delete(expense: ExpenseEntity)
+    /** Hides the row and queues the deletion for upload. */
+    @Query("UPDATE expenses SET isDeleted = 1, syncState = 'PENDING', updatedAt = :updatedAt WHERE id = :id")
+    suspend fun markDeleted(
+        id: String,
+        updatedAt: Long,
+    )
 
-    @Query("DELETE FROM expenses WHERE id = :id")
-    suspend fun deleteById(id: String)
-
+    /**
+     * [sentUpdatedAt] is the version that was uploaded. A row that changed during the
+     * upload no longer matches, so it stays in the queue.
+     */
     @Query(
         """
         UPDATE expenses
-        SET syncState = 'SYNCED', remoteId = :remoteId, updatedAt = :updatedAt
-        WHERE id = :id AND syncState != 'SYNCED'
+        SET syncState = 'SYNCED', remoteId = :remoteId
+        WHERE id = :id AND updatedAt = :sentUpdatedAt
         """,
     )
     suspend fun markSynced(
         id: String,
         remoteId: String,
-        updatedAt: Long,
+        sentUpdatedAt: Long,
     )
 
-    @Query(
-        """
-        UPDATE expenses
-        SET syncState = :state, updatedAt = :updatedAt
-        WHERE id = :id AND syncState != 'SYNCED'
-        """,
-    )
-    suspend fun markSyncState(
+    @Query("UPDATE expenses SET syncState = 'FAILED' WHERE id = :id AND updatedAt = :sentUpdatedAt")
+    suspend fun markFailed(
         id: String,
-        state: SyncState,
-        updatedAt: Long,
+        sentUpdatedAt: Long,
+    )
+
+    @Query("DELETE FROM expenses WHERE id = :id AND isDeleted = 1 AND updatedAt = :sentUpdatedAt")
+    suspend fun removeDeleted(
+        id: String,
+        sentUpdatedAt: Long,
     )
 }

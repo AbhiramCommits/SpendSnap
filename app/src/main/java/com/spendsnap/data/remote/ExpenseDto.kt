@@ -11,7 +11,6 @@ data class ExpenseDto(
     val categoryId: String,
     val occurredAt: Long,
     val note: String = "",
-    val receiptUri: String? = null,
     val updatedAt: Long,
     val remoteId: String? = null,
 )

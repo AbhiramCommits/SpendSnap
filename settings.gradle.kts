@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SpendSnap"
-include(":app")
+include(":app", ":server")

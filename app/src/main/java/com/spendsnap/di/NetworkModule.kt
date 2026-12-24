@@ -42,6 +42,13 @@ object NetworkModule {
                     }
             }
         return OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val token = BuildConfig.API_TOKEN
+                val request = chain.request()
+                chain.proceed(
+                    if (token.isBlank()) request else request.newBuilder().header("Authorization", "Bearer $token").build(),
+                )
+            }
             .addInterceptor(logger)
             .build()
     }

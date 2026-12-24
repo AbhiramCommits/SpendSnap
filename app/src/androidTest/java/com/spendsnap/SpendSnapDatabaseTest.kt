@@ -57,7 +57,7 @@ class SpendSnapDatabaseTest {
 
             database.expenseDao().upsert(expense)
             assertThat(database.expenseDao().getById(expense.id)).isEqualTo(expense)
-            assertThat(database.expenseDao().observePending().first()).hasSize(1)
+            assertThat(database.expenseDao().countUnsynced()).isEqualTo(1)
 
             database.expenseDao().upsertAll(
                 listOf(
@@ -80,12 +80,14 @@ class SpendSnapDatabaseTest {
             assertThat(breakdown.single().totalCents).isEqualTo(3_275)
             assertThat(database.expenseDao().observeMonthlyTotal(start, end).first()).isEqualTo(3_275)
 
-            database.expenseDao().markSynced(expense.id, "remote-123", System.currentTimeMillis())
+            database.expenseDao().markSynced(expense.id, "remote-123", expense.updatedAt)
             val synced = database.expenseDao().getById(expense.id)
             assertThat(synced?.syncState).isEqualTo(SyncState.SYNCED)
             assertThat(synced?.remoteId).isEqualTo("remote-123")
 
-            database.expenseDao().deleteById("second")
+            database.expenseDao().markDeleted("second", 99)
+            assertThat(database.expenseDao().observeAll().first()).hasSize(2)
+            database.expenseDao().removeDeleted("second", 99)
             assertThat(database.expenseDao().count()).isEqualTo(2)
             Unit
         }

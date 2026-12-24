@@ -31,11 +31,11 @@ class WorkManagerSyncScheduler
                     .setConstraints(connectedConstraint())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .build()
-            // KEEP is the deduplication guard: a write during an in-flight sync
-            // cannot start a second worker with the same queue snapshot.
+            // A request during a running sync has to run after it: that sync has already read
+            // the queue. KEEP would drop the request until the periodic sync hours later.
             WorkManager.getInstance(context).enqueueUniqueWork(
                 SyncWorkNames.ONE_SHOT,
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 request,
             )
         }

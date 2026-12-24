@@ -57,7 +57,9 @@ android {
 
         testInstrumentationRunner = "com.spendsnap.HiltTestRunner"
         vectorDrawables.useSupportLibrary = true
-        buildConfigField("String", "API_BASE_URL", "\"\"")
+        // Without a URL the app talks to an in-memory stand-in and nothing leaves the phone.
+        buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("spendsnap.apiUrl").getOrElse("")}\"")
+        buildConfigField("String", "API_TOKEN", "\"${providers.gradleProperty("spendsnap.apiToken").getOrElse("")}\"")
     }
 
     signingConfigs {
@@ -75,7 +77,6 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            buildConfigField("String", "API_BASE_URL", "\"\"")
         }
         release {
             isMinifyEnabled = true
@@ -85,7 +86,6 @@ android {
                 "proguard-rules.pro",
             )
             signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
-            buildConfigField("String", "API_BASE_URL", "\"\"")
         }
     }
 
