@@ -4,7 +4,7 @@
     git clone --depth 1 https://github.com/zzzDavid/ICDAR-2019-SROIE
     python3 scripts/receipt_accuracy.py ICDAR-2019-SROIE/data
 
-Needs a running emulator. The 626 scanned receipts are the training part of SROIE (ICDAR 2019).
+Needs a running emulator or a phone with USB debugging, and takes about six minutes on a phone. The 626 scanned receipts are the training part of SROIE (ICDAR 2019).
 Shops are split into a tuning and a test set, so the parser was never tuned on a test shop.
 """
 
@@ -32,14 +32,15 @@ def shop(name: str) -> str:
 
 
 def recognise(images: Path, out: Path) -> None:
-    """Run ML Kit on the emulator over every photo."""
+    """Run ML Kit on the phone or emulator over every photo."""
     run("./gradlew", "-q", ":app:installDebug", ":app:installDebugAndroidTest")
-    run("adb", "root")
-    run("adb", "wait-for-device")
     run("adb", "shell", f"mkdir -p {FOLDER}/receipts")
     run("adb", "push", f"{images}/.", f"{FOLDER}/receipts/")
-    user = run("adb", "shell", "stat", "-c", "%u", f"/data/data/{APP}").strip()
-    run("adb", "shell", f"chown -R {user}:ext_data_rw {FOLDER}")
+    if run("adb", "shell", "getprop", "ro.kernel.qemu").strip() == "1":
+        run("adb", "root")
+        run("adb", "wait-for-device")
+        user = run("adb", "shell", "stat", "-c", "%u", f"/data/data/{APP}").strip()
+        run("adb", "shell", f"chown -R {user}:ext_data_rw {FOLDER}")
     runner = f"{APP}.test/com.spendsnap.HiltTestRunner"
     run("adb", "shell", "am", "instrument", "-w", "-e", "class", "com.spendsnap.ReceiptTextDump", runner)
     run("adb", "pull", f"{FOLDER}/receipt-text.jsonl", str(out))
@@ -70,6 +71,7 @@ def main() -> None:
             sets["tuning" if tuning else "test"].append(row)
         millis = sorted(row["millis"] for rows in sets.values() for row in rows)
         result = {name: score(rows, Path(folder) / f"{name}.jsonl") for name, rows in sets.items()}
+    result["device"] = " ".join(run("adb", "shell", "getprop", "ro.product.model").split())
     result["recognitionMillis"] = {"p50": millis[len(millis) // 2], "p95": millis[len(millis) * 95 // 100]}
     out = ROOT / "results" / "receipts.json"
     out.write_text(json.dumps(result, indent=2) + "\n")

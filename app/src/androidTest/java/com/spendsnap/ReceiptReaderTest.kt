@@ -3,11 +3,12 @@ package com.spendsnap
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.spendsnap.core.receipt.MlKitReceiptReader
 import com.spendsnap.core.receipt.ReceiptFields
 import com.spendsnap.core.receipt.ReceiptParser
@@ -21,7 +22,7 @@ import java.time.LocalDate
 @RunWith(AndroidJUnit4::class)
 class ReceiptReaderTest {
     @Test
-    fun readsADrawnReceipt() {
+    fun readsADrawnReceipt_alsoTiltedSidewaysAndUpsideDown() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val image = Bitmap.createBitmap(700, 600, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image).apply { drawColor(Color.WHITE) }
@@ -31,12 +32,16 @@ class ReceiptReaderTest {
                 canvas.drawText(left, 40f, 90f + row * 90, paint)
                 canvas.drawText(right, 520f, 90f + row * 90, paint)
             }
-        val file = File(context.cacheDir, "receipt.png")
-        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        listOf(0f, 5f, 90f, 180f, 270f).forEach { degrees ->
+            val turned = Bitmap.createBitmap(image, 0, 0, image.width, image.height, Matrix().apply { postRotate(degrees) }, true)
+            val file = File(context.cacheDir, "receipt-$degrees.png")
+            file.outputStream().use { turned.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
-        val text = runBlocking { MlKitReceiptReader(context).read(Uri.fromFile(file).toString()) }
-        val fields = ReceiptParser(dayFirst = false, today = LocalDate.of(2026, 6, 1)).parse(text)
+            val text = runBlocking { MlKitReceiptReader(context).read(Uri.fromFile(file).toString()) }
+            val fields = ReceiptParser(dayFirst = false, today = LocalDate.of(2026, 6, 1)).parse(text)
 
-        assertThat(fields).isEqualTo(ReceiptFields("HARBOR COFFEE LLC", LocalDate.of(2026, 3, 14), 775))
+            assertWithMessage("turned by $degrees").that(fields)
+                .isEqualTo(ReceiptFields("HARBOR COFFEE LLC", LocalDate.of(2026, 3, 14), 775))
+        }
     }
 }

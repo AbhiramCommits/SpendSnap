@@ -28,7 +28,9 @@ class MlKitReceiptReader
     ) : ReceiptReader {
         private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
-        override suspend fun read(uri: String): List<TextLine> {
+        override suspend fun read(uri: String): List<TextLine> = readPhoto(uri).straighten()
+
+        suspend fun readPhoto(uri: String): List<PhotoLine> {
             val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, Uri.parse(uri)) }
             val text =
                 suspendCancellableCoroutine { continuation ->
@@ -37,7 +39,7 @@ class MlKitReceiptReader
                         .addOnFailureListener { continuation.resumeWithException(it) }
                 }
             return text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-                line.boundingBox?.let { TextLine(line.text, it.left, it.top, it.right, it.bottom) }
+                line.cornerPoints?.let { corners -> PhotoLine(line.text, corners.map { listOf(it.x, it.y) }, line.angle) }
             }
         }
     }

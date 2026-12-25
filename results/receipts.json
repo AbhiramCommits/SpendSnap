@@ -14,8 +14,8 @@
       },
       "total": {
         "right": 176,
-        "empty": 12,
-        "wrong": 9
+        "empty": 13,
+        "wrong": 8
       },
       "all three": {
         "right": 153,
@@ -38,8 +38,8 @@
       },
       "total": {
         "right": 348,
-        "wrong": 57,
-        "empty": 24
+        "wrong": 56,
+        "empty": 25
       },
       "all three": {
         "right": 268,
@@ -48,7 +48,8 @@
     }
   },
   "recognitionMillis": {
-    "p50": 58,
-    "p95": 158
-  }
+    "p50": 459,
+    "p95": 949
+  },
+  "device": "POCO M2 Pro, Android 12"
 }

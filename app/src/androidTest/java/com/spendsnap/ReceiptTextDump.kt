@@ -5,7 +5,7 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.spendsnap.core.receipt.MlKitReceiptReader
-import com.spendsnap.core.receipt.TextLine
+import com.spendsnap.core.receipt.PhotoLine
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 @Serializable
-data class ReceiptText(val id: String, val millis: Long, val lines: List<TextLine>)
+data class ReceiptText(val id: String, val millis: Long, val lines: List<PhotoLine>)
 
 /**
  * Not a check: reads every photo in the app's external `receipts` folder with ML Kit and writes the
@@ -34,7 +34,7 @@ class ReceiptTextDump {
         File(folder, "receipt-text.jsonl").bufferedWriter().use { out ->
             photos.forEach { photo ->
                 val started = SystemClock.elapsedRealtime()
-                val lines = runBlocking { reader.read(Uri.fromFile(photo).toString()) }
+                val lines = runBlocking { reader.readPhoto(Uri.fromFile(photo).toString()) }
                 out.appendLine(Json.encodeToString(ReceiptText(photo.nameWithoutExtension, SystemClock.elapsedRealtime() - started, lines)))
             }
         }

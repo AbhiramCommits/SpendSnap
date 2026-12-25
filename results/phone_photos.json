@@ -1,0 +1,81 @@
+{
+  "phone": "POCO M2 Pro, Android 12, day before month",
+  "photos": 14,
+  "note": "5 paper receipts and 9 receipts on a computer screen. Labels were read from the photos by a language model. A field that is not visible on the photo is not counted. The app was improved with these photos, so this is not a test on unseen receipts.",
+  "paper": {
+    "before": {
+      "merchant": {
+        "right": 0,
+        "wrong": 3,
+        "empty": 0
+      },
+      "date": {
+        "right": 2,
+        "wrong": 1,
+        "empty": 0
+      },
+      "total": {
+        "right": 3,
+        "wrong": 0,
+        "empty": 2
+      }
+    },
+    "after": {
+      "merchant": {
+        "right": 1,
+        "wrong": 2,
+        "empty": 0
+      },
+      "date": {
+        "right": 2,
+        "wrong": 1,
+        "empty": 0
+      },
+      "total": {
+        "right": 4,
+        "wrong": 0,
+        "empty": 1
+      }
+    }
+  },
+  "screen": {
+    "before": {
+      "merchant": {
+        "right": 8,
+        "wrong": 1,
+        "empty": 0
+      },
+      "date": {
+        "right": 5,
+        "wrong": 2,
+        "empty": 0
+      },
+      "total": {
+        "right": 3,
+        "wrong": 0,
+        "empty": 6
+      }
+    },
+    "after": {
+      "merchant": {
+        "right": 8,
+        "wrong": 1,
+        "empty": 0
+      },
+      "date": {
+        "right": 5,
+        "wrong": 2,
+        "empty": 0
+      },
+      "total": {
+        "right": 7,
+        "wrong": 0,
+        "empty": 2
+      }
+    }
+  },
+  "recognitionMillis": {
+    "p50": 977,
+    "max": 1246
+  }
+}
