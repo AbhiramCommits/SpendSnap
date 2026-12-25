@@ -17,7 +17,7 @@ class ReceiptAccuracy {
     private data class Labelled(
         val id: String,
         val millis: Long,
-        val lines: List<TextLine>,
+        val lines: List<PhotoLine>,
         val merchant: String,
         val date: String,
         val total: String,
@@ -28,10 +28,10 @@ class ReceiptAccuracy {
         val file = System.getenv("RECEIPTS")
         assumeTrue(file != null)
         val receipts = File(file!!).readLines().map { Json.decodeFromString<Labelled>(it) }
-        val parser = ReceiptParser(dayFirst = true, today = LocalDate.of(2026, 12, 23))
+        val parser = ReceiptParser(dayFirst = System.getenv("MONTH_FIRST") == null, today = LocalDate.of(2026, 12, 25))
         val out = StringBuilder("id\tfield\tresult\tlabel\tread\n")
         receipts.forEach { receipt ->
-            val read = parser.parse(receipt.lines)
+            val read = parser.parse(receipt.lines.straighten())
 
             fun row(
                 field: String,

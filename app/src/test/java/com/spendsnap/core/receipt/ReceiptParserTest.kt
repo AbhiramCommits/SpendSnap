@@ -1,8 +1,12 @@
 package com.spendsnap.core.receipt
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import org.junit.Test
 import java.time.LocalDate
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class ReceiptParserTest {
     private val today = LocalDate.of(2026, 6, 1)
@@ -72,5 +76,42 @@ class ReceiptParserTest {
     @Test
     fun emptyPhoto_givesNothing() {
         assertThat(parse("")).isEqualTo(ReceiptFields())
+    }
+
+    @Test
+    fun skipsSlogansAboveTheShopName() {
+        assertThat(parse("Give us feedback @ survey.shop.example", "Thank you! ID #: 7W1", "Corner Shop", "Totel | 4.50"))
+            .isEqualTo(ReceiptFields("Corner Shop", null, 450))
+    }
+
+    @Test
+    fun readsDatesWithTheMonthNameFirst() {
+        assertThat(parse("Shop", "Jun 7, 2024 01:39PM").date).isEqualTo(LocalDate.of(2024, 6, 7))
+        assertThat(parse("Shop", "Jun07'08 01:39PM").date).isEqualTo(LocalDate.of(2008, 6, 7))
+        assertThat(parse("Shop", "10 Mar 2023 17:00").date).isEqualTo(LocalDate.of(2023, 3, 10))
+        assertThat(parse("Shop", "Mar 10 12:30").date).isNull()
+        assertThat(parse("Shop", "Mar 2023").date).isNull()
+    }
+
+    @Test
+    fun readsPhotosThatWereTakenTiltedSidewaysOrUpsideDown() {
+        val pieces =
+            listOf("Corner Shop" to 10, "03/14/2026" to 10, "Total" to 10, "10.50" to 900, "Closing words" to 10)
+        val rows = listOf(0, 1, 2, 2, 3)
+        listOf(0, 4, -6, 93, 178, -178, -88).forEach { degrees ->
+            val angle = Math.toRadians(degrees.toDouble())
+            val lines =
+                pieces.mapIndexed { index, (text, left) ->
+                    val top = rows[index] * 40
+                    val corners = listOf(left to top, left + 90 to top, left + 90 to top + 30, left to top + 30)
+                    val onPhoto =
+                        corners.map { (x, y) ->
+                            listOf((x * cos(angle) - y * sin(angle)).roundToInt(), (x * sin(angle) + y * cos(angle)).roundToInt())
+                        }
+                    PhotoLine(text, onPhoto, degrees.toFloat())
+                }
+            assertWithMessage("turned by $degrees").that(ReceiptParser(dayFirst = false, today = today).parse(lines.straighten()))
+                .isEqualTo(ReceiptFields("Corner Shop", LocalDate.of(2026, 3, 14), 1050))
+        }
     }
 }

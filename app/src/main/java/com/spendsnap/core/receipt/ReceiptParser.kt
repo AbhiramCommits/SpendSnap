@@ -92,7 +92,7 @@ class ReceiptParser(
     private fun date(rows: List<String>): LocalDate? {
         // A date next to a label or a time is safer than one that may be part of an item code.
         val (likely, others) = rows.partition { it.contains("date", ignoreCase = true) || TIME.containsMatchIn(it) }
-        return (likely + others).firstNotNullOfOrNull(::dateIn)
+        return (likely + others).firstNotNullOfOrNull(::dateIn) ?: (likely + others).firstNotNullOfOrNull(::monthFirstDateIn)
     }
 
     private fun dateIn(row: String): LocalDate? {
@@ -113,6 +113,13 @@ class ReceiptParser(
         }
         return null
     }
+
+    /** "Jun 7, 2024" */
+    private fun monthFirstDateIn(row: String): LocalDate? =
+        MONTH_FIRST.findAll(row).firstNotNullOfOrNull { match ->
+            val (month, day, year) = match.destructured
+            valid(digits(year), monthNumber(month), digits(day))
+        }
 
     private fun valid(
         year: String,
@@ -161,7 +168,7 @@ class ReceiptParser(
         val AMOUNT = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{1,6}) ?[.,] ?(\d{2})(?![\d%]| ?%|[.,]\d)""")
         val LETTER_IN_NUMBER = Regex("""(?<![A-Za-z])[\dOoIlZSB|]*\d[\dOoIlZSB|]* ?[.,] ?[\dOoIlZSB|]{2}(?![A-Za-z\d])""")
 
-        val TOTAL = Regex("""\bt[o0]ta[li]?\b|\btotal|\bjumlah\b|\btota""")
+        val TOTAL = Regex("""\bt[o0]t[ae][li]?\b|\btotal|\bjumlah\b|\btota""")
         val FINAL_TOTAL =
             Regex(
                 """(grand|final|nett?|round\w*) ?(total|tota)|tota\w* (after|round|due|payable|to pay)|""" +
@@ -186,6 +193,11 @@ class ReceiptParser(
                 """(?<!\d)([\dOIl]{1,2})[ /\-.]*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*[ /\-.,']*(\d{4}|\d{2})(?!\d)""",
                 RegexOption.IGNORE_CASE,
             )
+        val MONTH_FIRST =
+            Regex(
+                """\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*[ .]*(\d{1,2})(?:st|nd|rd|th)?[ ,.']+(\d{4}|\d{2})(?![\d:])""",
+                RegexOption.IGNORE_CASE,
+            )
 
         val COMPANY =
             Regex(
@@ -195,7 +207,7 @@ class ReceiptParser(
         val NOT_A_NAME =
             Regex(
                 """invoice|receipt|\btel\b|\bfax\b|phone|gst|\breg\b|\bno[.:]|www|@|""" +
-                    """jalan|\bjln\b|street|\broad\b|avenue|welcome|date|cashier|\bbill\b""",
+                    """jalan|\bjln\b|street|\broad\b|avenue|welcome|date|cashier|\bbill\b|feedback|survey|thank you""",
                 RegexOption.IGNORE_CASE,
             )
         val REGISTRATION = Regex("""\(?\b(co\.? ?)?(no\.?|reg\.?)?[ :]*\d{4,}[\w ]*-? ?\w?\)?\s*$""", RegexOption.IGNORE_CASE)

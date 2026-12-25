@@ -6,7 +6,7 @@ It is written in Kotlin with Jetpack Compose, Room, WorkManager, Hilt, Retrofit 
 
 <img src="docs/images/list.png" width="260" alt="Expense list with month total and sync badges"> <img src="docs/images/insights.png" width="260" alt="Monthly insights by category">
 
-**Environment:** all device results come from an Android 14 (API 34) emulator on an Apple Silicon Mac. The app has not been run on a real phone yet.
+**Environment:** a POCO M2 Pro phone with Android 12, and an Android 14 (API 34) emulator on an Apple Silicon Mac.
 
 ## Results
 
@@ -21,10 +21,28 @@ I measured this on 626 scanned Malaysian receipts from the public [SROIE dataset
 | Merchant | 92.4% | **79.7%** |
 | All three correct | 77.7% | **62.5%** |
 
-- On the test set, the wrong total was filled in for 57 receipts and no total was found for 24. This is why the app asks the user to check the values and never overwrites something already typed.
-- Recognising the text took 58 ms per receipt (median) and 158 ms (95th percentile) on the emulator.
+- On the test set, the wrong total was filled in for 56 receipts and no total was found for 25. This is why the app asks the user to check the values and never overwrites something already typed.
+- Recognising the text took 0.46 s per scan on the phone (median, 95th percentile 0.95 s) and 0.06 s on the emulator.
 
 Numbers: [`results/receipts.json`](results/receipts.json). Script: [`scripts/receipt_accuracy.py`](scripts/receipt_accuracy.py).
+
+#### Photos taken with the phone
+
+Flat scans hide a problem: a handheld photo is tilted, so a price is not level with its label. I took 14 photos with the app, 5 of paper receipts and 9 of receipts on a computer screen. The first version often left the total empty.
+
+| Field | First version | After straightening the text |
+|---|---:|---:|
+| Total | 6 of 14 | **11 of 14** |
+| Merchant | 8 of 12 | 9 of 12 |
+| Date | 7 of 10 | 7 of 10 |
+
+- The app now turns the text upright and levels each part of the receipt on its own. The results on the scans did not change.
+- No total was wrong. The three missing ones were left empty.
+- Of the three paper receipts with a readable shop name, only one was read correctly. Logos and crumpled headers are the hard part.
+- Two of the three wrong dates were US receipts on a phone that puts the day first: 11/04/26 became 11 April.
+- I improved the app with these photos, so new receipts may do worse. A language model read the correct values from the photos. The photos are not in this repository.
+
+Numbers: [`results/phone_photos.json`](results/phone_photos.json). One photo took about 1 second to read.
 
 ### Sync
 
@@ -43,14 +61,15 @@ Building this test uncovered four bugs in the old sync, all fixed:
 
 | Tested | How |
 |---|---|
-| Amounts, CSV import, receipt rules, sync logic, screen state | 56 JVM tests |
+| Amounts, CSV import, receipt rules, sync logic, screen state | 59 JVM tests |
 | Server: login, newest change wins, deletions | 4 tests over HTTP |
-| Screens, database, update from database version 1 to 2, text recognition | 7 emulator tests |
-| Offline changes, photo with the camera app, CSV through the file picker | 3 end-to-end tests on the emulator |
+| Screens, database, update from database version 1 to 2, text recognition | 7 tests on the phone and the emulator |
+| Offline changes, photo with the camera app, CSV through the file picker | 3 end-to-end tests on the phone and the emulator |
 
 Not tested:
 
-- A real phone, and receipts photographed by hand. The test receipts are flat scans, so expect lower accuracy on crumpled or dark photos.
+- Accuracy on a larger set of paper receipts. Five are too few for a percentage.
+- Phones other than the one above.
 - Receipts from other countries. Date order follows the phone's language settings.
 - Firebase. The code for Crashlytics and Analytics is there, but it has never been connected to a project. Without `google-services.json` the app writes to the log instead.
 - A signed release and Google Play.
@@ -71,13 +90,15 @@ SPENDSNAP_DB=expenses.db PORT=8090 ./gradlew :server:run &
 ./gradlew :app:installDebug -Pspendsnap.apiUrl=http://10.0.2.2:8090 -Pspendsnap.apiToken=$SPENDSNAP_TOKEN
 ```
 
-`10.0.2.2` is the computer as seen from the emulator. Only debug builds may use it without HTTPS.
+`10.0.2.2` is the computer as seen from the emulator. For a phone on a USB cable, run `adb reverse tcp:8090 tcp:8090` and use `http://127.0.0.1:8090`. Only debug builds may use these without HTTPS.
 
 ```bash
 scripts/verify.sh              # format, static analysis, unit tests
 ./gradlew :server:test
-scripts/ci_device_tests.sh     # emulator tests with a real server
+scripts/ci_device_tests.sh     # emulator or phone tests with a real server
 ```
+
+Xiaomi phones also need "Install via USB", "USB debugging (Security settings)" and, for the screen tests, the app permission "Display pop-up windows while running in the background".
 
 Firebase setup is in [`docs/FIREBASE.md`](docs/FIREBASE.md) and the release steps are in [`docs/RELEASE.md`](docs/RELEASE.md).
 
@@ -113,3 +134,5 @@ flowchart LR
 - **Test receipts need shops the rules have never seen.** Merchant accuracy fell from 92% to 80% on new shops.
 - **The biggest number isn't the total.** Receipts also print the cash paid, the change and a tax table with its own "total".
 - **An empty field is better than a wrong amount.** If the change can't be read, the app leaves the total empty.
+- **Scans are not photos.** The same code found 81% of the totals on scans and 6 of 14 on my own photos. The text was read fine, but the rows didn't line up.
+- **An emulator says little about speed.** Reading a receipt took eight times as long on a real phone.
