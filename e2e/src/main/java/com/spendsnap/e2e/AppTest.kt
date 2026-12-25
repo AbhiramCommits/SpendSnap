@@ -1,7 +1,6 @@
 package com.spendsnap.e2e
 
 import android.content.ContentValues
-import android.content.Intent
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -56,6 +55,7 @@ class AppTest {
         find(By.desc("Edit expense")).click()
         find(By.text("10.00")).text = "11.00"
         save()
+        find(By.desc("Edit expense")) // the edit screen has closed
         device.pressBack()
         find(By.text("$run removed")).click()
         find(By.desc("Delete expense")).click()
@@ -129,9 +129,9 @@ class AppTest {
         return find(selector)
     }
 
+    /** Through the shell, because Xiaomi phones don't let one app open another from the background. */
     private fun openApp() {
-        val intent = checkNotNull(instrumentation.context.packageManager.getLaunchIntentForPackage(APP))
-        instrumentation.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK))
+        device.executeShellCommand("am start -W --activity-clear-task -n $APP/com.spendsnap.MainActivity")
     }
 
     private fun airplaneMode(on: Boolean) {
